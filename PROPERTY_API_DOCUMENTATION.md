@@ -397,6 +397,52 @@ Returns an `AuthResponseDto`, typically:
 }
 ```
 
+### Verify Token (Session Check)
+
+`POST /users/verify-token`
+
+- **Auth**: Not required — token is passed in the request body
+- **Content-Type**: `application/json`
+
+Validates a JWT and returns its decoded session data. Use this to check whether the user's session is still active.
+
+```json
+{ "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+```
+
+#### Success response (200) — valid token
+
+```json
+{
+  "valid": true,
+  "message": "Token is valid",
+  "sub": 1,
+  "user_uuid": "550e8400-e29b-41d4-a716-446655440000",
+  "issued_at": 1700000000,
+  "expires_at": 1702592000
+}
+```
+
+#### Error responses
+
+| Status | Reason | Message |
+|--------|--------|---------|
+| `400 Bad Request` | `token` field missing or not a string | Validation error |
+| `401 Unauthorized` | Signature invalid or malformed token | `"Invalid token"` |
+| `401 Unauthorized` | Token has passed its expiry date | `"Token has expired"` |
+
+Example error body:
+
+```json
+{
+  "statusCode": 401,
+  "message": "Token has expired",
+  "error": "Unauthorized"
+}
+```
+
+---
+
 ### Get All Users
 
 `GET /users`
