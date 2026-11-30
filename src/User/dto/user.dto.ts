@@ -92,3 +92,17 @@ export class VerifyOtpResponseDto {
   phone_number?: string;
 }
 
+export class VerifyTokenDto {
+  @IsString()
+  token: string;
+}
+
+export class TokenVerificationResponseDto {
+  valid: true;
+  message: string;
+  sub: number;
+  user_uuid: string;
+  issued_at: number;
+  expires_at: number;
+}
+

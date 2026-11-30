@@ -1,25 +1,29 @@
-import { 
-  Controller, 
-  Post, 
-  Get, 
-  Put, 
-  Delete, 
-  Body, 
-  Param, 
-  HttpCode, 
+import {
+  Controller,
+  Post,
+  Get,
+  Put,
+  Delete,
+  Body,
+  Param,
+  HttpCode,
   HttpStatus,
   ValidationPipe,
   UsePipes,
   UseGuards
 } from '@nestjs/common';
 import { PortalUserService } from './Providers/portalUser.service';
-import { CreateUserDto, UserResponseDto, VerifyOtpDto, AuthResponseDto, SignupResponseDto, SendOtpDto, OtpStatusResponseDto, VerifyOtpResponseDto } from './dto/user.dto';
+import { JwtService } from './Providers/jwt.service';
+import { CreateUserDto, UserResponseDto, VerifyOtpDto, AuthResponseDto, SignupResponseDto, SendOtpDto, OtpStatusResponseDto, VerifyOtpResponseDto, VerifyTokenDto, TokenVerificationResponseDto } from './dto/user.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 @Controller('users')
 @UsePipes(new ValidationPipe({ transform: true }))
 export class UserController {
-  constructor(private readonly userService: PortalUserService) {}
+  constructor(
+    private readonly userService: PortalUserService,
+    private readonly jwtService: JwtService,
+  ) {}
 
   @Post('signup')
   @HttpCode(HttpStatus.CREATED)
@@ -43,6 +47,12 @@ export class UserController {
   @HttpCode(HttpStatus.OK)
   async verifyOtp(@Body() verifyOtpDto: VerifyOtpDto): Promise<VerifyOtpResponseDto> {
     return this.userService.verifyOtp(verifyOtpDto);
+  }
+
+  @Post('verify-token')
+  @HttpCode(HttpStatus.OK)
+  async verifyToken(@Body() verifyTokenDto: VerifyTokenDto): Promise<TokenVerificationResponseDto> {
+    return this.jwtService.verifySession(verifyTokenDto.token);
   }
 
   @Get()

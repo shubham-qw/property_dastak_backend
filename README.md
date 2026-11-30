@@ -190,10 +190,12 @@ http://localhost:3000
 
 ### Authentication Endpoints
 
+Authentication uses a phone-number OTP flow. After the user is verified, the server issues a JWT (`access_token`) that must be sent as `Authorization: Bearer <token>` on all protected routes.
+
 #### 1. User Registration (Signup)
 **POST** `/users/signup`
 
-Creates a new user account with secure password hashing.
+Registers a new user. The phone number must have been OTP-verified first (via `send-otp` → `verify-otp`).
 
 **Request Body:**
 ```json
@@ -202,17 +204,9 @@ Creates a new user account with secure password hashing.
   "last_name": "Doe",
   "phone_number": "+1234567890",
   "email": "john.doe@example.com",
-  "password": "SecurePass123!",
   "class": "buyer"
 }
 ```
-
-**Password Requirements:**
-- Minimum 8 characters
-- At least one uppercase letter
-- At least one lowercase letter
-- At least one number
-- At least one special character (@$!%*?&)
 
 **User Classes:**
 - `buyer` - Property buyers
@@ -222,52 +216,194 @@ Creates a new user account with secure password hashing.
 **Response (201 Created):**
 ```json
 {
-  "id": 1,
-  "user_uuid": "550e8400-e29b-41d4-a716-446655440000",
-  "first_name": "John",
-  "last_name": "Doe",
-  "phone_number": "+1234567890",
-  "email": "john.doe@example.com",
-  "class": "buyer",
-  "created_at": "2024-01-15T10:30:00.000Z",
-  "updated_at": "2024-01-15T10:30:00.000Z"
+  "user": {
+    "id": 1,
+    "user_uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "first_name": "John",
+    "last_name": "Doe",
+    "phone_number": "+1234567890",
+    "email": "john.doe@example.com",
+    "class": "buyer",
+    "created_at": "2024-01-15T10:30:00.000Z",
+    "updated_at": "2024-01-15T10:30:00.000Z"
+  },
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 2592000,
+  "message": "User created successfully"
 }
 ```
 
-#### 2. User Login
-**POST** `/users/login`
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `400 Bad Request` | Validation failed |
+| `409 Conflict` | Email or phone number already registered |
 
-Authenticates a user with email and password.
+---
+
+#### 2. Send OTP
+**POST** `/users/send-otp`
+
+Sends a 6-digit OTP to the given phone number.
 
 **Request Body:**
 ```json
 {
-  "email": "john.doe@example.com",
-  "password": "SecurePass123!"
+  "phone_number": "+1234567890"
 }
 ```
 
 **Response (200 OK):**
 ```json
 {
-  "id": 1,
-  "user_uuid": "550e8400-e29b-41d4-a716-446655440000",
-  "first_name": "John",
-  "last_name": "Doe",
-  "phone_number": "+1234567890",
-  "email": "john.doe@example.com",
-  "class": "buyer",
-  "created_at": "2024-01-15T10:30:00.000Z",
-  "updated_at": "2024-01-15T10:30:00.000Z"
+  "message": "OTP sent successfully"
 }
 ```
 
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `400 Bad Request` | Invalid phone number format |
+
+---
+
+#### 3. Verify OTP
+**POST** `/users/verify-otp`
+
+Verifies the OTP. If the phone belongs to an existing user, returns a JWT directly. If new, marks the phone as verified for registration.
+
+**Request Body:**
+```json
+{
+  "phone_number": "+1234567890",
+  "otp": "123456"
+}
+```
+
+**Response — existing user (200 OK):**
+```json
+{
+  "is_new_user": false,
+  "message": "Login successful",
+  "user": { "id": 1, "user_uuid": "...", "first_name": "John", ... },
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 2592000
+}
+```
+
+**Response — new user (200 OK):**
+```json
+{
+  "is_new_user": true,
+  "message": "Phone verified. Please complete registration.",
+  "phone_number": "+1234567890"
+}
+```
+
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `400 Bad Request` | Invalid or expired OTP |
+
+---
+
+#### 4. Login
+**POST** `/users/login`
+
+Authenticates an existing user via phone + OTP (shorthand for the full send-otp → verify-otp flow).
+
+**Request Body:**
+```json
+{
+  "phone_number": "+1234567890",
+  "otp": "123456"
+}
+```
+
+**Response (200 OK):**
+```json
+{
+  "user": {
+    "id": 1,
+    "user_uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "first_name": "John",
+    "last_name": "Doe",
+    "phone_number": "+1234567890",
+    "email": "john.doe@example.com",
+    "class": "buyer",
+    "created_at": "2024-01-15T10:30:00.000Z",
+    "updated_at": "2024-01-15T10:30:00.000Z"
+  },
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "Bearer",
+  "expires_in": 2592000
+}
+```
+
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `400 Bad Request` | Invalid or expired OTP |
+| `401 Unauthorized` | User not found |
+
+---
+
+#### 5. Verify Token (Session Check)
+**POST** `/users/verify-token`
+
+Validates a JWT and returns its decoded session data. Use this to check whether the user's session is still active without hitting a protected route.
+
+> No `Authorization` header required — the token is passed in the request body.
+
+**Request Body:**
+```json
+{
+  "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+**Response (200 OK) — valid token:**
+```json
+{
+  "valid": true,
+  "message": "Token is valid",
+  "sub": 1,
+  "user_uuid": "550e8400-e29b-41d4-a716-446655440000",
+  "issued_at": 1700000000,
+  "expires_at": 1702592000
+}
+```
+
+**Error Responses:**
+| Status | Reason | Message |
+|--------|--------|---------|
+| `400 Bad Request` | `token` field missing or not a string | Validation error |
+| `401 Unauthorized` | Token signature invalid or malformed | `"Invalid token"` |
+| `401 Unauthorized` | Token has passed its expiry date | `"Token has expired"` |
+
+**Example error body (401):**
+```json
+{
+  "statusCode": 401,
+  "message": "Token has expired",
+  "error": "Unauthorized"
+}
+```
+
+---
+
 ### User Management Endpoints
 
-#### 3. Get All Users
+> All endpoints below require `Authorization: Bearer <token>` header.
+
+#### 6. Get All Users
 **GET** `/users`
 
-Retrieves all users (paginated results).
+Retrieves all users.
+
+**Headers:** `Authorization: Bearer <token>`
 
 **Response (200 OK):**
 ```json
@@ -286,10 +422,15 @@ Retrieves all users (paginated results).
 ]
 ```
 
-#### 4. Get User by ID
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `401 Unauthorized` | Missing, invalid, or expired token |
+
+#### 7. Get User by ID
 **GET** `/users/:id`
 
-Retrieves a specific user by their ID.
+**Headers:** `Authorization: Bearer <token>`
 
 **Response (200 OK):**
 ```json
@@ -306,10 +447,16 @@ Retrieves a specific user by their ID.
 }
 ```
 
-#### 5. Get User by UUID
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `401 Unauthorized` | Missing, invalid, or expired token |
+| `404 Not Found` | User does not exist |
+
+#### 8. Get User by UUID
 **GET** `/users/uuid/:uuid`
 
-Retrieves a specific user by their UUID.
+**Headers:** `Authorization: Bearer <token>`
 
 **Response (200 OK):**
 ```json
@@ -326,10 +473,18 @@ Retrieves a specific user by their UUID.
 }
 ```
 
-#### 6. Update User
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `401 Unauthorized` | Missing, invalid, or expired token |
+| `404 Not Found` | User does not exist |
+
+#### 9. Update User
 **PUT** `/users/:id`
 
 Updates user information. All fields are optional.
+
+**Headers:** `Authorization: Bearer <token>`
 
 **Request Body:**
 ```json
@@ -338,7 +493,6 @@ Updates user information. All fields are optional.
   "last_name": "Smith",
   "phone_number": "+1987654321",
   "email": "jane.smith@example.com",
-  "password": "NewSecurePass456!",
   "class": "seller"
 }
 ```
@@ -358,12 +512,25 @@ Updates user information. All fields are optional.
 }
 ```
 
-#### 7. Delete User
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `400 Bad Request` | Validation failed |
+| `401 Unauthorized` | Missing, invalid, or expired token |
+| `404 Not Found` | User does not exist |
+
+#### 10. Delete User
 **DELETE** `/users/:id`
 
-Deletes a user account.
+**Headers:** `Authorization: Bearer <token>`
 
 **Response (204 No Content)**
+
+**Error Responses:**
+| Status | Reason |
+|--------|--------|
+| `401 Unauthorized` | Missing, invalid, or expired token |
+| `404 Not Found` | User does not exist |
 
 ### Property Management Endpoints
 
@@ -701,7 +868,21 @@ Retrieves all available features.
 
 ### Using cURL
 
-#### Signup Example:
+#### 1. Send OTP:
+```bash
+curl -X POST http://localhost:3000/users/send-otp \
+  -H "Content-Type: application/json" \
+  -d '{"phone_number": "+1234567890"}'
+```
+
+#### 2. Verify OTP:
+```bash
+curl -X POST http://localhost:3000/users/verify-otp \
+  -H "Content-Type: application/json" \
+  -d '{"phone_number": "+1234567890", "otp": "123456"}'
+```
+
+#### 3. Signup (after OTP verified):
 ```bash
 curl -X POST http://localhost:3000/users/signup \
   -H "Content-Type: application/json" \
@@ -710,24 +891,21 @@ curl -X POST http://localhost:3000/users/signup \
     "last_name": "Doe",
     "phone_number": "+1234567890",
     "email": "john.doe@example.com",
-    "password": "SecurePass123!",
     "class": "buyer"
   }'
 ```
 
-#### Login Example:
+#### 4. Verify Token (session check):
 ```bash
-curl -X POST http://localhost:3000/users/login \
+curl -X POST http://localhost:3000/users/verify-token \
   -H "Content-Type: application/json" \
-  -d '{
-    "email": "john.doe@example.com",
-    "password": "SecurePass123!"
-  }'
+  -d '{"token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."}'
 ```
 
-#### Get All Users:
+#### 5. Get All Users (protected):
 ```bash
-curl -X GET http://localhost:3000/users
+curl -X GET http://localhost:3000/users \
+  -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
 ```
 
 ### Property API Testing Examples
